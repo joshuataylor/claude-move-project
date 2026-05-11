@@ -13,7 +13,7 @@
 set -euo pipefail
 
 VERSION="1.4.1"
-CLAUDE_DIR="$HOME/.claude"
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 PROJECTS_DIR="$CLAUDE_DIR/projects"
 HISTORY_FILE="$CLAUDE_DIR/history.jsonl"
 
@@ -139,10 +139,13 @@ Examples:
   clamp --fix /new/location/my-project     # find old path
   clamp --fix --from /old/path --to /new/path
 
+Environment Variables:
+  CLAUDE_CONFIG_DIR   Override Claude config directory (default: ~/.claude)
+
 What gets migrated:
   - Project folder (moved/copied/deleted based on operation)
-  - ~/.claude/projects/[encoded-path]/ (session JSONL files)
-  - ~/.claude/history.jsonl (path references updated)
+  - \$CLAUDE_CONFIG_DIR/projects/[encoded-path]/ (session JSONL files)
+  - \$CLAUDE_CONFIG_DIR/history.jsonl (path references updated)
   - .claude/ settings and CLAUDE.md files (within project)
 EOF
 }

@@ -762,6 +762,73 @@ test_prune_dry_run() {
 }
 
 # ============================================================================
+# CLAUDE_CONFIG_DIR ENVIRONMENT VARIABLE TESTS
+# ============================================================================
+
+test_claude_config_dir() {
+    # Create a custom config dir (NOT under $HOME/.claude)
+    local custom_config="$TEST_DIR/custom-claude-config"
+    mkdir -p "$custom_config/projects"
+    touch "$custom_config/history.jsonl"
+
+    # Create a project and manually set up its history in the custom dir
+    local project_path="$TEST_DIR/config-dir-project"
+    mkdir -p "$project_path/.claude"
+    echo "# Test" > "$project_path/README.md"
+
+    local abs_path
+    abs_path=$(cd "$project_path" && pwd)
+    local encoded="${abs_path//\//-}"
+
+    mkdir -p "$custom_config/projects/$encoded"
+    echo '{"type":"session","data":"test"}' > "$custom_config/projects/$encoded/session1.jsonl"
+    echo "{\"project\":\"$abs_path\",\"session\":\"session1\"}" >> "$custom_config/history.jsonl"
+
+    local dest_path="$TEST_DIR/config-dir-moved"
+
+    # Run with CLAUDE_CONFIG_DIR pointing to custom location
+    CLAUDE_CONFIG_DIR="$custom_config" "$SCRIPT" "$project_path" "$dest_path" -f
+
+    local dest_abs
+    dest_abs=$(cd "$dest_path" && pwd)
+    local new_encoded="${dest_abs//\//-}"
+
+    # Verify it used the custom config dir, not ~/.claude
+    assert_not_exists "$custom_config/projects/$encoded" "Old session folder should be gone from custom dir" || return 1
+    assert_dir_exists "$custom_config/projects/$new_encoded" "New session folder should exist in custom dir" || return 1
+    assert_contains "$custom_config/history.jsonl" "$dest_abs" "Custom history.jsonl should have new path" || return 1
+    assert_not_contains "$custom_config/history.jsonl" "$abs_path" "Custom history.jsonl should not have old path" || return 1
+
+    # Verify the default ~/.claude was NOT touched
+    assert_not_exists "$MOCK_CLAUDE_DIR/projects/$new_encoded" "Default .claude should not have new session folder" || return 1
+}
+
+test_claude_config_dir_list() {
+    # Create a custom config dir with a project
+    local custom_config="$TEST_DIR/custom-config-list"
+    mkdir -p "$custom_config/projects"
+
+    local project_path="$TEST_DIR/list-project"
+    mkdir -p "$project_path"
+    local abs_path
+    abs_path=$(cd "$project_path" && pwd)
+
+    echo "{\"project\":\"$abs_path\",\"session\":\"s1\"}" > "$custom_config/history.jsonl"
+
+    # --list should find projects in custom config dir
+    local output
+    output=$(CLAUDE_CONFIG_DIR="$custom_config" "$SCRIPT" --list 2>&1)
+
+    if echo "$output" | grep -q "list-project"; then
+        return 0
+    else
+        echo "  Expected project in --list output from custom config dir"
+        echo "  Output: $output"
+        return 1
+    fi
+}
+
+# ============================================================================
 # CASE-SENSITIVITY TESTS
 # ============================================================================
 
@@ -852,6 +919,9 @@ main() {
         test_prune_orphaned
         test_prune_nothing
         test_prune_dry_run
+        # CLAUDE_CONFIG_DIR tests
+        test_claude_config_dir
+        test_claude_config_dir_list
         # case-sensitivity tests
         test_case_insensitive_path
     )

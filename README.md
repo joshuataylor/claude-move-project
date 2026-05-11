@@ -20,8 +20,9 @@ A bash utility that moves Claude Code projects while preserving all session hist
 - 📤 **Pack** projects into portable `.claudepack` archives (`--pack`)
 - 📥 **Unpack** archives with automatic path rewriting (`--unpack`)
 - 🗂️ Auto-create parent directories with `-p`/`--parents`
-- 🔄 Automatically migrates session history from `~/.claude/projects/`
-- 📝 Updates all path references in `~/.claude/history.jsonl`
+- 🔄 Automatically migrates session history from `$CLAUDE_CONFIG_DIR/projects/`
+- 📝 Updates all path references in `$CLAUDE_CONFIG_DIR/history.jsonl`
+- 🌐 Supports `CLAUDE_CONFIG_DIR` for custom config locations
 - 🛡️ Atomic rollback if any step fails
 - 👀 Dry-run mode to preview changes before execution
 
@@ -178,16 +179,19 @@ clamp ./my-app ~/projects
 Claude Code stores project data in three locations:
 
 1. **Project folder** - Your actual project with `.claude/` settings
-2. **History folder** - `~/.claude/projects/[encoded-path]/` with session JSONL files
-3. **History index** - `~/.claude/history.jsonl` with project path references
+2. **History folder** - `$CLAUDE_CONFIG_DIR/projects/[encoded-path]/` with session JSONL files (defaults to `~/.claude/projects/`)
+3. **History index** - `$CLAUDE_CONFIG_DIR/history.jsonl` with project path references (defaults to `~/.claude/history.jsonl`)
 
 This script handles all three, ensuring your session history follows your project.
+
+> [!TIP]
+> `CLAUDE_CONFIG_DIR` defaults to `$HOME/.claude`, but can be overridden to a custom directory with an environment variable when using Claude Code, see [CLAUDE_CONFIG_DIR](https://code.claude.com/docs/en/env-vars).
 
 ### 🔄 Migration Sequence
 
 1. Backup `history.jsonl`
 2. Move project folder to destination
-3. Rename history folder in `~/.claude/projects/`
+3. Rename history folder in `$CLAUDE_CONFIG_DIR/projects/`
 4. Update path references in `history.jsonl`
 
 If any step fails, all changes are automatically rolled back.
@@ -215,7 +219,7 @@ The `--pack` command creates a tar.gz archive with this structure:
 project-name.claudepack
 ├── manifest.json        # Metadata (version, original path, timestamp)
 ├── project/             # Project files including .claude/ settings
-├── sessions/            # Session JSONL files from ~/.claude/projects/
+├── sessions/            # Session JSONL files from $CLAUDE_CONFIG_DIR/projects/
 └── history-entries.jsonl  # Relevant entries from history.jsonl
 ```
 
@@ -250,6 +254,12 @@ The test suite covers:
 - `--fix` (explicit paths, auto-detect, nothing broken)
 - `--prune` (orphaned folders, nothing to prune, dry-run)
 
+- If you have issues running the tests due to environment setup, try using:
+
+```sh
+env -i /bin/bash -c "./test.sh"
+```
+
 ## 🖥️ Supported Platforms
 
 | Platform | Status |
@@ -280,7 +290,7 @@ This script requires a bash environment. Windows users can run it using:
 - This tool has been tested on macOS and should work on Linux
 - Windows users must use WSL or Git Bash (see above)
 - Always run with `--dry-run` first to preview changes
-- Consider backing up your `~/.claude/` directory before use
+- Consider backing up your Claude config directory (`~/.claude/` or `$CLAUDE_CONFIG_DIR`) before use
 - The authors are not responsible for any data loss
 
 ## Attribution
