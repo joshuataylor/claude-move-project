@@ -55,6 +55,7 @@ setup_test_env() {
 
     # Export for the script to use
     export HOME="$TEST_DIR"
+    unset CLAUDE_CONFIG_DIR
 }
 
 # Cleanup test environment
@@ -64,6 +65,12 @@ cleanup_test_env() {
     if [[ -n "$TEST_DIR" && -d "$TEST_DIR" ]]; then
         rm -rf "$TEST_DIR"
     fi
+}
+
+# Encode path the same way clamp does (and Claude Code does):
+# replace any non-alphanumeric, non-hyphen character with a hyphen
+encode_path() {
+    printf '%s\n' "$1" | tr -c 'a-zA-Z0-9-\n' '-'
 }
 
 # Create a mock project with history
@@ -79,7 +86,8 @@ create_mock_project() {
     # Create encoded history folder
     local abs_path
     abs_path=$(cd "$project_path" && pwd)
-    local encoded="${abs_path//\//-}"
+    local encoded
+    encoded=$(encode_path "$abs_path")
 
     mkdir -p "$MOCK_CLAUDE_DIR/projects/$encoded"
     echo '{"type":"session","data":"test"}' > "$MOCK_CLAUDE_DIR/projects/$encoded/session1.jsonl"
@@ -201,8 +209,10 @@ test_basic_move() {
     assert_exists "$dest_abs/.claude/settings.json" "Settings should be moved" || return 1
 
     # Verify history folder renamed
-    local old_encoded="${source_abs//\//-}"
-    local new_encoded="${dest_abs//\//-}"
+    local old_encoded
+    old_encoded=$(encode_path "$source_abs")
+    local new_encoded
+    new_encoded=$(encode_path "$dest_abs")
     assert_not_exists "$MOCK_CLAUDE_DIR/projects/$old_encoded" "Old history folder should be gone" || return 1
     assert_dir_exists "$MOCK_CLAUDE_DIR/projects/$new_encoded" "New history folder should exist" || return 1
 
@@ -642,8 +652,10 @@ test_fix_explicit() {
     assert_not_contains "$MOCK_CLAUDE_DIR/history.jsonl" "$old_abs" "History should not contain old path" || return 1
 
     # Verify session folder was renamed
-    local old_encoded="${old_abs//\//-}"
-    local new_encoded="${new_abs//\//-}"
+    local old_encoded
+    old_encoded=$(encode_path "$old_abs")
+    local new_encoded
+    new_encoded=$(encode_path "$new_abs")
     assert_not_exists "$MOCK_CLAUDE_DIR/projects/$old_encoded" "Old session folder should be gone" || return 1
     assert_dir_exists "$MOCK_CLAUDE_DIR/projects/$new_encoded" "New session folder should exist" || return 1
 }
@@ -707,7 +719,8 @@ test_prune_orphaned() {
     # Real project session folder should still exist
     local real_abs
     real_abs=$(cd "$TEST_DIR/real-project" && pwd)
-    local real_encoded="${real_abs//\//-}"
+    local real_encoded
+    real_encoded=$(encode_path "$real_abs")
     assert_dir_exists "$MOCK_CLAUDE_DIR/projects/$real_encoded" "Real project session should remain" || return 1
 
     # Output should mention pruning
@@ -762,6 +775,61 @@ test_prune_dry_run() {
 }
 
 # ============================================================================
+# PATH ENCODING TESTS (issue #11: spaces/underscores in paths)
+# ============================================================================
+
+test_encode_path_underscores() {
+    # Simulate a project with underscores -- Claude Code encodes _ as -
+    create_mock_project "$TEST_DIR/my_project_name"
+    local source_abs="$TEST_DIR/my_project_name"
+    local dest_abs="$TEST_DIR/moved_project_name"
+
+    "$SCRIPT" "$source_abs" "$dest_abs" -f
+
+    assert_not_exists "$source_abs" "Source should be gone" || return 1
+    assert_dir_exists "$dest_abs" "Destination should exist" || return 1
+
+    # Verify session folder uses correct encoding (underscores -> hyphens)
+    local new_encoded
+    new_encoded=$(encode_path "$dest_abs")
+    assert_dir_exists "$MOCK_CLAUDE_DIR/projects/$new_encoded" "Session folder should use correct encoding" || return 1
+    assert_contains "$MOCK_CLAUDE_DIR/history.jsonl" "$dest_abs" "History should have new path" || return 1
+}
+
+test_encode_path_spaces() {
+    # Simulate a project with spaces -- Claude Code encodes spaces as -
+    create_mock_project "$TEST_DIR/my project name"
+    local source_abs="$TEST_DIR/my project name"
+    local dest_abs="$TEST_DIR/moved project name"
+
+    "$SCRIPT" "$source_abs" "$dest_abs" -f
+
+    assert_not_exists "$source_abs" "Source should be gone" || return 1
+    assert_dir_exists "$dest_abs" "Destination should exist" || return 1
+
+    local new_encoded
+    new_encoded=$(encode_path "$dest_abs")
+    assert_dir_exists "$MOCK_CLAUDE_DIR/projects/$new_encoded" "Session folder should use correct encoding" || return 1
+    assert_contains "$MOCK_CLAUDE_DIR/history.jsonl" "$dest_abs" "History should have new path" || return 1
+}
+
+test_list_underscore_project() {
+    # Create a project with underscores and verify --list finds it
+    create_mock_project "$TEST_DIR/underscore_project"
+
+    local output
+    output=$("$SCRIPT" --list 2>&1)
+
+    if echo "$output" | grep -q "underscore_project"; then
+        return 0
+    else
+        echo "  Expected underscore_project in --list output"
+        echo "  Output: $output"
+        return 1
+    fi
+}
+
+# ============================================================================
 # CLAUDE_CONFIG_DIR ENVIRONMENT VARIABLE TESTS
 # ============================================================================
 
@@ -778,7 +846,8 @@ test_claude_config_dir() {
 
     local abs_path
     abs_path=$(cd "$project_path" && pwd)
-    local encoded="${abs_path//\//-}"
+    local encoded
+    encoded=$(encode_path "$abs_path")
 
     mkdir -p "$custom_config/projects/$encoded"
     echo '{"type":"session","data":"test"}' > "$custom_config/projects/$encoded/session1.jsonl"
@@ -791,7 +860,8 @@ test_claude_config_dir() {
 
     local dest_abs
     dest_abs=$(cd "$dest_path" && pwd)
-    local new_encoded="${dest_abs//\//-}"
+    local new_encoded
+    new_encoded=$(encode_path "$dest_abs")
 
     # Verify it used the custom config dir, not ~/.claude
     assert_not_exists "$custom_config/projects/$encoded" "Old session folder should be gone from custom dir" || return 1
@@ -919,6 +989,10 @@ main() {
         test_prune_orphaned
         test_prune_nothing
         test_prune_dry_run
+        # path encoding tests (issue #11)
+        test_encode_path_underscores
+        test_encode_path_spaces
+        test_list_underscore_project
         # CLAUDE_CONFIG_DIR tests
         test_claude_config_dir
         test_claude_config_dir_list
